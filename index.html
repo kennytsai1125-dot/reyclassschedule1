@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>教師排課與家長預約 App</title>
+    <!-- 載入 Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 使用 Inter 字體並設定為 Sans-serif -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6; /* 淺灰色背景 */
+        }
+        /* Style for interactive slots */
+        .slot-available {
+            cursor: pointer;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+            transition: all 0.15s ease-in-out;
+        }
+        .slot-available:hover {
+            transform: translateY(-2px) scale(1.02);
+            box-shadow: 0 10px 15px -3px rgba(59, 130, 246, 0.2), 0 4px 6px -4px rgba(59, 130, 246, 0.1);
+        }
+        .filter-btn-active {
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.5); /* Blue-500 ring */
+            border-color: #3b82f6;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8 flex items-start justify-center">
+    <div id="app-container" class="w-full max-w-3xl bg-white shadow-2xl rounded-xl p-6 md:p-8 space-y-8">
+        <h1 class="text-3xl font-extrabold text-gray-800 text-center border-b pb-4">
+            👩‍🏫 教師排課與預約系統 (50分鐘課程)
+        </h1>
+
+        <!-- 新增：LINE/In-App Browser 兼容性警告與指引 -->
+        <div class="bg-red-50 border-2 border-red-300 p-4 rounded-xl space-y-3 text-base">
+            <p class="font-bold text-red-700 flex items-center">
+                <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.3 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                重要提醒：若畫面載入失敗或卡住
+            </p>
+            <p class="text-gray-700">
+                此頁面可能因在 **LINE、Facebook 或其他應用程式內建瀏覽器**開啟，無法正確連線。請務必：
+            </p>
+            <ol class="list-decimal list-inside text-red-600 font-semibold pl-2 space-y-1">
+                <li><span class="font-bold">長按</span> 您收到的網址，選擇 <span class="text-blue-600">「複製」</span>。</li>
+                <li>開啟手機的 <span class="text-blue-600">Chrome (Google)</span> 或 <span class="text-blue-600">Safari (Apple)</span> 瀏覽器。</li>
+                <li>在瀏覽器網址列 <span class="font-bold">貼上</span> 網址並開啟。</li>
+            </ol>
+        </div>
+        <!-- 驗證資訊 (請務必確認此處文字) -->
+        <p id="user-info" class="text-sm text-gray-600 text-center bg-gray-100 p-3 rounded-lg break-all font-medium">
+            正在載入系統認證... (請等待此處顯示「已登入」)
+        </p>
+
+        <!-- 教師管理區塊 (只有教師/管理員會看到) -->
+        <div id="teacher-admin-section" class="border border-yellow-200 bg-yellow-50 p-4 rounded-lg shadow-inner space-y-4 hidden">
+            <h2 class="text-lg font-bold text-yellow-800 flex items-center">
+                <span class="mr-2">🔑 教師/管理員專區：新增時段</span>
+                <button id="initialize-slots-btn" class="ml-auto px-3 py-1 text-sm text-indigo-700 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition hidden">
+                    🛠 初始化本週課表
+                </button>
+            </h2>
+            
+            <!-- 手動新增時段表單 -->
+            <form id="add-slot-form" class="flex flex-col sm:flex-row gap-3 items-end">
+                <div class="flex-1 w-full space-y-1">
+                    <label for="new-slot-date" class="text-sm font-medium text-gray-700">日期</label>
+                    <input type="date" id="new-slot-date" required
+                           class="w-full p-2 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                <div class="flex-1 w-full space-y-1">
+                    <label for="new-slot-time" class="text-sm font-medium text-gray-700">時間 (起點)</label>
+                    <input type="time" id="new-slot-time" required value="09:00" step="3000"
+                           class="w-full p-2 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                <button type="submit" id="add-slot-btn" disabled
+                        class="w-full sm:w-auto px-4 py-2 bg-yellow-600 text-white font-semibold rounded-lg hover:bg-yellow-700 transition duration-200 shadow-md disabled:bg-yellow-300">
+                    新增時段 (50分鐘)
+                </button>
+            </form>
+        </div>
+
+
+        <!-- 課表顯示區 -->
+        <div id="schedule-display" class="pt-4">
+            <h2 class="text-2xl font-bold text-gray-700 mb-4 border-l-4 border-blue-500 pl-3">📘 課程預約排程</h2>
+            
+            <!-- 篩選器按鈕列 -->
+            <div id="filter-bar" class="flex flex-wrap gap-2 mb-6">
+                <button data-filter="ALL" class="filter-btn bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded-lg font-medium shadow-sm hover:bg-gray-100 transition filter-btn-active">
+                    全部時段
+                </button>
+                <button data-filter="AVAILABLE" class="filter-btn bg-white text-green-700 border border-gray-300 px-4 py-2 rounded-lg font-medium shadow-sm hover:bg-gray-100 transition">
+                    🟢 可預約時段
+                </button>
+                <button data-filter="BOOKED" class="filter-btn bg-white text-red-700 border border-gray-300 px-4 py-2 rounded-lg font-medium shadow-sm hover:bg-gray-100 transition">
+                    🔴 已預約時段
+                </button>
+            </div>
+
+
+            <div id="schedule-list" class="space-y-6">
+                <p id="loading-indicator" class="text-center text-gray-500 py-6">正在載入課表...</p>
+            </div>
+            
+            <p id="empty-schedule" class="text-center text-red-500 py-6 hidden">
+                ⚠️ 課表尚未設定。請老師使用您的專屬連結登入後，點擊初始化按鈕設定課表。
+            </p>
+        </div>
+
+    </div>
+
+    <!-- 自定義 Modal 容器 (用於顯示預約表單/取消確認) -->
+    <div id="modal-container" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+        <!-- Modal 內容將由 JavaScript 動態插入 -->
+    </div>
+
+    <!-- Firebase 模組導入 -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import {
+            getFirestore, collection, onSnapshot,
+            addDoc, updateDoc, doc, deleteDoc,
+            setLogLevel
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- 1. 初始化設定與全域變數 ---
+        // 注意：在外部託管環境中，您可能需要手動替換 __app_id 和 __firebase_config 的值。
+        setLogLevel('Debug'); // 啟用 Firebase 除錯日誌
+
+        const CLASS_DURATION_MINUTES = 50; // 課程時長：50 分鐘
+        let allSlots = []; // 用於儲存所有從 Firestore 讀取的時段
+        let currentFilter = 'ALL'; // 當前篩選狀態
+
+        // 檢查全域變數並設定安全預設值
+        // 🚨 警示: 在外部託管時，您需要手動提供正確的 App ID 和 Firebase Config 內容
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'YOUR_FIREBASE_APP_ID';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : { /* YOUR_FIREBASE_CONFIG_JSON */ };
+        // initialAuthToken 存在 = 老師/管理員身份
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null; 
+
+        let db, auth, userId = null;
+        let isAuthReady = false;
+
+        // DOM 元素參考
+        const userInfo = document.getElementById('user-info');
+        const scheduleList = document.getElementById('schedule-list');
+        const loadingIndicator = document.getElementById('loading-indicator');
+        const emptySchedule = document.getElementById('empty-schedule');
+        const initializeButton = document.getElementById('initialize-slots-btn');
+        const modalContainer = document.getElementById('modal-container');
+        const addSlotForm = document.getElementById('add-slot-form');
+        const addSlotBtn = document.getElementById('add-slot-btn');
+        const filterBar = document.getElementById('filter-bar');
+        const teacherAdminSection = document.getElementById('teacher-admin-section'); // 新增教師區塊引用
+
+        // 初始化 Firebase App
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        // --- 2. Firebase 驗證 ---
+
+        async function handleAuth() {
+            try {
+                // 如果是開發環境（有專屬金鑰），使用自訂 token 登入
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    // 如果是外部使用者（無金鑰/家長），使用匿名登入
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Firebase 驗證失敗:", error);
+                userInfo.innerHTML = `<span class="text-red-600 font-bold">❌ 驗證失敗！</span> 請重新整理或檢查網路。錯誤: ${error.message}`;
+            }
+        }
+
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                userId = user.uid;
+                // 決定用戶身份並顯示
+                const userStatus = initialAuthToken ? '教師/管理員' : '家長 (匿名用戶)'; 
+                userInfo.innerHTML = `✅ <span class="text-green-600 font-bold">已登入</span> (身份: ${userStatus} | 用戶 ID: <span class="font-mono text-xs text-blue-600">${userId}</span>)`;
+                
+                isAuthReady = true;
+                
+                // 只有教師/管理員才能看到管理介面
+                if (initialAuthToken) {
+                    teacherAdminSection.classList.remove('hidden');
+                    addSlotBtn.disabled = false;
+                }
+
+                startRealtimeListener(); // 驗證完成後啟動資料庫監聽
+                setupFilters(); // 設置篩選器事件
+            } else {
+                userInfo.textContent = `正在載入系統認證... (請等待此處顯示「已登入」)`;
+            }
+        });
+
+        // 啟動驗證
+        handleAuth();
+
+        // --- 3. Firestore 資料庫操作 ---
+
+        /**
+         * 取得 Firestore 公開課表集合的參考。
+         */
+        function getScheduleCollectionRef() {
+            // 公開資料路徑: /artifacts/{appId}/public/data/schedules
+            const path = `artifacts/${appId}/public/data/schedules`;
+            return collection(db, path);
+        }
+
+        /**
+         * 啟動即時資料庫監聽 (Real-time Listener)。
+         */
+        function startRealtimeListener() {
+            if (!isAuthReady) return; // 確保認證完成再進行操作
+
+            const schedulesRef = getScheduleCollectionRef();
+            if (!schedulesRef) return;
+
+            // 移除載入中訊息
+            if (loadingIndicator) loadingIndicator.remove();
+
+            onSnapshot(schedulesRef, (snapshot) => {
+                const slots = [];
+                snapshot.forEach((doc) => {
+                    const data = doc.data();
+                    slots.push({
+                        id: doc.id,
+                        ...data
+                    });
+                });
+
+                allSlots = slots; // 更新全域時段列表
+
+                if (slots.length === 0) {
+                    emptySchedule.classList.remove('hidden');
+                    // 只有在老師/管理員身份下才顯示初始化按鈕
+                    if (initialAuthToken) { 
+                        initializeButton.classList.remove('hidden');
+                    }
+                } else {
+                    emptySchedule.classList.add('hidden');
+                    initializeButton.classList.add('hidden');
+                }
+
+                renderSchedule(); // 重新渲染列表
+            }, (error) => {
+                console.error("監聽課表失敗:", error);
+                scheduleList.innerHTML = `<p class="text-red-500 text-center">課表載入錯誤: ${error.message}</p>`;
+            });
+        }
+
+        /**
+         * 處理預約請求，更新 Firestore 中的時段狀態。
+         */
+        async function handleBooking(slotId, formData) {
+            if (!isAuthReady || !userId) {
+                alertMessage("請先等待應用程式載入或重新整理。", 'warning');
+                return;
+            }
+            setLoadingState(true);
+
+            const schedulesRef = getScheduleCollectionRef();
+            if (!schedulesRef) { setLoadingState(false); return; }
+
+            const slotDocRef = doc(schedulesRef, slotId);
+
+            try {
+                await updateDoc(slotDocRef, {
+                    status: 'BOOKED',
+                    studentName: formData.studentName,
+                    parentName: formData.parentName,
+                    parentId: userId, // 記錄預約者 ID
+                    notes: formData.notes || '',
+                    bookedAt: new Date(),
+                });
+
+                alertMessage("預約成功！老師將會與您確認。", 'success');
+                closeModal();
+
+            } catch (error) {
+                console.error("預約時段失敗:", error);
+                alertMessage("預約失敗: " + error.message, 'error');
+            } finally {
+                setLoadingState(false);
+            }
+        }
+        
+        /**
+         * 取消預約 (釋放時段)。
+         */
+        async function cancelBooking(slotId) {
+            if (!isAuthReady || !userId) {
+                alertMessage("請先等待應用程式載入或重新整理。", 'warning');
+                return;
+            }
+            setLoadingState(true);
+
+            const schedulesRef = getScheduleCollectionRef();
+            if (!schedulesRef) { setLoadingState(false); return; }
+
+            const slotDocRef = doc(schedulesRef, slotId);
+
+            try {
+                await updateDoc(slotDocRef, {
+                    status: 'AVAILABLE',
+                    studentName: null,
+                    parentName: null,
+                    parentId: null,
+                    notes: null,
+                    bookedAt: null,
+                });
+
+                alertMessage("預約已成功取消並釋放時段。", 'success');
+                closeModal();
+
+            } catch (error) {
+                console.error("取消預約失敗:", error);
+                alertMessage("取消預約失敗: " + error.message, 'error');
+            } finally {
+                setLoadingState(false);
+            }
+        }
+        
+        /**
+         * 手動新增一個時段。
+         */
+        async function addSlot(date, time) {
+            if (!isAuthReady || !userId || !initialAuthToken) {
+                alertMessage("只有教師/管理員才能新增時段。", 'warning');
+                return;
+            }
+            
+            try {
+                const schedulesRef = getScheduleCollectionRef();
+                if (!schedulesRef) return;
+                
+                await addDoc(schedulesRef, {
+                    date: date,
+                    time: time,
+                    status: 'AVAILABLE',
+                    teacherId: userId, // 教師 ID 使用當前登入者 ID
+                    studentName: null,
+                    parentName: null,
+                    parentId: null,
+                    createdAt: new Date(),
+                });
+                
+                alertMessage(`成功新增 ${date} ${time} 時段 (50分鐘)。`, 'success');
+                document.getElementById('new-slot-date').value = '';
+                document.getElementById('new-slot-time').value = '09:00';
+                
+            } catch (error) {
+                console.error("新增時段失敗:", error);
+                alertMessage("新增時段失敗: " + error.message, 'error');
+            }
+        }
+
+        /**
+         * 刪除一個時段 (無論狀態如何)。
+         */
+        async function deleteSlot(slotId, displayTime) {
+            if (!initialAuthToken) {
+                 alertMessage("您沒有權限刪除時段。", 'error');
+                 return;
+            }
+
+            showConfirmation(`確定要刪除 ${displayTime} 這個時段嗎？ (此動作將永久移除)`, async () => {
+                const schedulesRef = getScheduleCollectionRef();
+                if (!schedulesRef) return;
+
+                const slotDocRef = doc(schedulesRef, slotId);
+                try {
+                    await deleteDoc(slotDocRef);
+                    alertMessage(`時段 ${displayTime} 已成功移除。`, 'success');
+                } catch (error) {
+                    console.error("刪除時段失敗:", error);
+                    alertMessage("刪除時段失敗: " + error.message, 'error');
+                }
+            });
+        }
+
+
+        // --- 4. UI 渲染與互動 ---
+
+        /**
+         * 輔助函數：計算結束時間並格式化顯示時段。
+         */
+        function formatTimeRange(startTime) {
+            const [hour, minute] = startTime.split(':').map(Number);
+            
+            let endMinute = minute + CLASS_DURATION_MINUTES;
+            let endHour = hour + Math.floor(endMinute / 60);
+            endMinute = endMinute % 60;
+            
+            endHour = endHour % 24; 
+            
+            const endTime = `${endHour.toString().padStart(2, '0')}:${endMinute.toString().padStart(2, '0')}`;
+            
+            return `${startTime.substring(0, 5)} - ${endTime}`;
+        }
+        
+        /**
+         * 設置篩選器按鈕的點擊事件。
+         */
+        function setupFilters() {
+            const filterButtons = document.querySelectorAll('.filter-btn');
+            filterButtons.forEach(button => {
+                button.addEventListener('click', () => {
+                    // 移除所有按鈕的 active 樣式
+                    filterButtons.forEach(btn => btn.classList.remove('filter-btn-active'));
+                    
+                    // 設定當前按鈕為 active
+                    button.classList.add('filter-btn-active');
+                    
+                    currentFilter = button.dataset.filter;
+                    renderSchedule(); // 重新渲染列表
+                });
+            });
+        }
+
+        /**
+         * 根據最新的時段列表和當前篩選狀態更新 UI。
+         */
+        function renderSchedule() {
+            scheduleList.innerHTML = ''; 
+            
+            // 根據篩選器過濾時段
+            const filteredSlots = allSlots.filter(slot => {
+                if (currentFilter === 'ALL') return true;
+                return slot.status === currentFilter;
+            }).sort((a, b) => {
+                // 優先按日期排序，其次按時間排序
+                const dateCompare = a.date.localeCompare(b.date);
+                if (dateCompare !== 0) return dateCompare;
+                return a.time.localeCompare(b.time);
+            });
+
+            // 1. 按日期分組
+            const groupedSlots = filteredSlots.reduce((acc, slot) => {
+                const dateKey = slot.date;
+                if (!acc[dateKey]) acc[dateKey] = [];
+                acc[dateKey].push(slot);
+                return acc;
+            }, {});
+
+            // 2. 取得排序後的日期鍵 (由近到遠)
+            const sortedDates = Object.keys(groupedSlots).sort();
+
+            // 如果篩選後沒有結果
+            if (sortedDates.length === 0 && allSlots.length > 0) {
+                 scheduleList.innerHTML = `<p class="text-center text-gray-500 py-6 border-2 border-dashed border-gray-200 rounded-lg">
+                    在當前篩選條件下，沒有符合的時段。
+                </p>`;
+                return;
+            }
+            if (allSlots.length === 0) return; // 交給 emptySchedule 處理
+
+            // 3. 渲染每個日期的區塊
+            sortedDates.forEach(dateKey => {
+                const dateSlots = groupedSlots[dateKey]; // 已經在 filteredSlots 排序過了
+
+                const dayContainer = document.createElement('div');
+                dayContainer.className = 'border border-gray-200 rounded-lg p-4 bg-white shadow-md';
+
+                const dateObj = new Date(dateKey.replace(/-/g, '/'));
+                const dateOptions = { month: 'long', day: 'numeric', weekday: 'short' };
+                const displayDate = dateObj.toLocaleDateString('zh-TW', dateOptions);
+
+                dayContainer.innerHTML = `<h3 class="text-xl font-bold text-indigo-600 mb-3">${displayDate}</h3>`;
+
+                const slotsGrid = document.createElement('div');
+                slotsGrid.className = 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3';
+
+                dateSlots.forEach(slot => {
+                    slotsGrid.appendChild(createSlotElement(slot));
+                });
+
+                dayContainer.appendChild(slotsGrid);
+                scheduleList.appendChild(dayContainer);
+            });
+        }
+
+        /**
+         * 建立單一時段的 DOM 元素。
+         */
+        function createSlotElement(slot) {
+            const element = document.createElement('div');
+            element.className = 'p-3 rounded-lg text-center font-semibold transition duration-150 relative group';
+            
+            const timeRange = formatTimeRange(slot.time); // 格式化時間區間
+            const isMyBooking = slot.parentId === userId && slot.status === 'BOOKED';
+            const isAvailable = slot.status === 'AVAILABLE';
+            
+            let statusText = '';
+            let clickAction = null;
+            
+            if (isAvailable) {
+                element.className += ' bg-green-100 text-green-800 border-2 border-green-300 slot-available';
+                statusText = `<span class="text-xs font-normal">可預約</span>`;
+                clickAction = () => showBookingModal(slot);
+            } else if (slot.status === 'BOOKED') {
+                element.className += isMyBooking ? 
+                    ' bg-blue-100 text-blue-800 border-2 border-blue-400 opacity-90 slot-available' : 
+                    ' bg-red-100 text-red-700 border-2 border-red-300 opacity-60 cursor-pointer';
+
+                statusText = isMyBooking ? 
+                    `<span class="text-xs font-normal block">${slot.studentName} (我的預約)</span>` : 
+                    `<span class="text-xs font-normal block">${slot.studentName || '已預約'}</span>`;
+
+                // 點擊已預約時段來進行取消/釋放 (只有預約者本人或教師可以操作)
+                clickAction = () => showCancelModal(slot); 
+
+            } else { // RESCHEDULED / OTHER
+                 element.className += ' bg-yellow-100 text-yellow-700 border-2 border-yellow-300 opacity-80 cursor-not-allowed';
+                statusText = `<span class="text-xs font-normal">調課中/暫停</span>`;
+            }
+
+            element.innerHTML = `${timeRange}<br>${statusText}`;
+            if (clickAction) element.onclick = clickAction;
+
+            // 老師/管理員刪除按鈕 (只對有 token 的老師顯示)
+            if (initialAuthToken) {
+                const deleteBtn = document.createElement('button');
+                deleteBtn.innerHTML = '✕';
+                deleteBtn.title = '刪除此時段 (管理員操作)';
+                deleteBtn.className = 'absolute top-0 right-0 m-1 text-xs font-bold text-red-500 bg-white rounded-full h-5 w-5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition hover:bg-red-100 z-10';
+                deleteBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    deleteSlot(slot.id, timeRange);
+                };
+                element.appendChild(deleteBtn);
+            }
+
+
+            return element;
+        }
+
+        /**
+         * 顯示預約表單 Modal。
+         */
+        function showBookingModal(slot) {
+            const dateObj = new Date(slot.date.replace(/-/g, '/'));
+            const dateOptions = { month: 'long', day: 'numeric', weekday: 'short' };
+            const displayDate = dateObj.toLocaleDateString('zh-TW', dateOptions);
+            const timeRange = formatTimeRange(slot.time);
+
+            modalContainer.innerHTML = `
+                <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-md transform transition-all duration-300 scale-100">
+                    <h3 class="text-2xl font-bold text-gray-800 mb-2">預約確認</h3>
+                    <p class="text-lg font-medium text-indigo-600 mb-4">${displayDate} ${timeRange}</p>
+                    
+                    <form id="booking-form" data-slot-id="${slot.id}" class="space-y-4">
+                        <div>
+                            <label for="parentName" class="block text-sm font-medium text-gray-700 mb-1">家長/聯絡人姓名 <span class="text-red-500">*</span></label>
+                            <input type="text" id="parentName" name="parentName" required placeholder="請輸入您的姓名" class="form-input-style w-full p-3 border border-gray-300 rounded-lg transition duration-150 shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label for="studentName" class="block text-sm font-medium text-gray-700 mb-1">學生姓名 <span class="text-red-500">*</span></label>
+                            <input type="text" id="studentName" name="studentName" required placeholder="請輸入學生姓名" class="form-input-style w-full p-3 border border-gray-300 rounded-lg transition duration-150 shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label for="notes" class="block text-sm font-medium text-gray-700 mb-1">備註 (例如：本次上課主題)</label>
+                            <textarea id="notes" name="notes" rows="2" placeholder="是否有特別需要老師注意的事項？" class="form-input-style w-full p-3 border border-gray-300 rounded-lg transition duration-150 shadow-sm focus:ring-blue-500 focus:border-blue-500"></textarea>
+                        </div>
+                        
+                        <div class="flex justify-end gap-3 pt-2">
+                            <button type="button" onclick="closeModal()" class="px-4 py-2 text-gray-600 bg-gray-200 rounded-lg hover:bg-gray-300 transition">取消</button>
+                            <button type="submit" id="modal-submit-btn" class="px-4 py-2 text-white bg-green-600 font-semibold rounded-lg hover:bg-green-700 transition flex items-center">確認預約</button>
+                        </div>
+                    </form>
+                </div>
+            `;
+            
+            // 綁定表單提交事件
+            const bookingForm = document.getElementById('booking-form');
+            bookingForm.onsubmit = (e) => {
+                e.preventDefault();
+                const slotId = bookingForm.dataset.slotId;
+                const formData = {
+                    parentName: document.getElementById('parentName').value,
+                    studentName: document.getElementById('studentName').value,
+                    notes: document.getElementById('notes').value,
+                };
+                handleBooking(slotId, formData);
+            };
+
+            modalContainer.classList.remove('hidden');
+        }
+        
+        /**
+         * 顯示取消預約 Modal。
+         */
+        function showCancelModal(slot) {
+            const timeRange = formatTimeRange(slot.time);
+            const isMyBooking = slot.parentId === userId;
+            
+            // 只有預約者本人或教師/管理員可以取消
+            const isCancellable = isMyBooking || initialAuthToken; 
+
+            if (!isCancellable) {
+                // 如果是第三方匿名用戶，只顯示資訊，不允許取消
+                 alertMessage(`此時段已被預約，您無權取消。`, 'warning');
+                 return;
+            }
+            
+            const title = isMyBooking ? "取消我的預約" : "釋放已預約時段 (教師/管理員操作)";
+            const buttonColor = isMyBooking ? 'bg-red-600 hover:bg-red-700' : 'bg-orange-600 hover:bg-orange-700';
+            
+
+            modalContainer.innerHTML = `
+                <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-md transform transition-all duration-300 scale-100">
+                    <h3 class="text-2xl font-bold text-gray-800 mb-2">${title}</h3>
+                    <p class="text-lg font-medium text-red-600 mb-4">${slot.date} ${timeRange}</p>
+                    <p class="mb-4 text-gray-800">
+                        學生：<span class="font-semibold">${slot.studentName || '未知'}</span>
+                    </p>
+                    <p class="mb-6 text-sm text-gray-600">
+                        ${isMyBooking ? 
+                            '您確定要取消此預約嗎？取消後時段將會對其他家長開放。' : 
+                            '您確定要釋放此時段嗎？這會清除家長預約資訊並將時段變為「可預約」狀態。'
+                        }
+                    </p>
+                        
+                    <div class="flex justify-end gap-3 pt-2">
+                        <button type="button" onclick="closeModal()" class="px-4 py-2 text-gray-600 bg-gray-200 rounded-lg hover:bg-gray-300 transition">取消</button>
+                        <button type="button" onclick="cancelBooking('${slot.id}')" id="modal-submit-btn" class="px-4 py-2 text-white ${buttonColor} font-semibold rounded-lg transition flex items-center">
+                            確認取消並釋放
+                        </button>
+                    </div>
+                </div>
+            `;
+            
+            modalContainer.classList.remove('hidden');
+        }
+
+
+        /**
+         * 關閉 Modal。
+         */
+        window.closeModal = () => {
+            modalContainer.classList.add('hidden');
+            modalContainer.innerHTML = '';
+        }
+        
+        // 點擊 Modal 外部時關閉
+        modalContainer.onclick = (e) => {
+            if (e.target === modalContainer) {
+                closeModal();
+            }
+        };
+
+        /**
+         * 設定 Modal 提交按鈕的載入狀態。
+         */
+        function setLoadingState(isLoading) {
+            const btn = document.getElementById('modal-submit-btn');
+            if (btn) {
+                btn.disabled = isLoading;
+                // 根據按鈕內容判斷文字，防止載入狀態切換時文字消失
+                const originalText = btn.dataset.originalText || (btn.textContent.includes('取消') || btn.textContent.includes('釋放') ? '確認取消並釋放' : '確認預約');
+                btn.dataset.originalText = originalText;
+
+                btn.textContent = isLoading ? '處理中...' : originalText;
+                
+                // 處理按鈕顏色
+                const isGreen = originalText.includes('預約');
+                const isRed = originalText.includes('取消') && btn.classList.contains('bg-red-600');
+                const isOrange = originalText.includes('釋放') || (originalText.includes('取消') && btn.classList.contains('bg-orange-600'));
+
+                if (isGreen) {
+                    btn.classList.toggle('bg-green-400', isLoading);
+                    btn.classList.toggle('bg-green-600', !isLoading);
+                } else if (isRed) {
+                    btn.classList.toggle('bg-red-400', isLoading);
+                    btn.classList.toggle('bg-red-600', !isLoading);
+                } else if (isOrange) {
+                    btn.classList.toggle('bg-orange-400', isLoading);
+                    btn.classList.toggle('bg-orange-600', !isLoading);
+                }
+            }
+        }
+
+
+        // --- 5. 課表初始化與手動新增 (教師/管理員操作) ---
+
+        /**
+         * 產生未來七天的預設可預約時段。
+         */
+        async function initializeSlots() {
+            if (!isAuthReady || !userId) { alertMessage("請先等待應用程式載入。", 'warning'); return; }
+            if (!initialAuthToken) { alertMessage("只有教師或管理員才能初始化課表。", 'error'); return; }
+
+            showConfirmation('您確定要初始化課表嗎？這將自動新增未來七天，每天六個時段。', async () => {
+                initializeButton.disabled = true;
+                initializeButton.textContent = '初始化中...';
+    
+                const schedulesRef = getScheduleCollectionRef();
+                // 50分鐘課程，間隔 10分鐘休息
+                const timeSlots = ["09:00", "10:00", "11:00", "14:00", "15:00", "16:00"]; 
+                const batchSlots = [];
+    
+                for (let i = 0; i < 7; i++) {
+                    const date = new Date();
+                    date.setDate(date.getDate() + i);
+                    const dateString = date.toISOString().split('T')[0];
+    
+                    timeSlots.forEach(time => {
+                        batchSlots.push({
+                            date: dateString,
+                            time: time,
+                            status: 'AVAILABLE',
+                            teacherId: userId, // 教師 ID 使用當前登入者 ID
+                            studentName: null,
+                            parentName: null,
+                            parentId: null,
+                            createdAt: new Date(),
+                        });
+                    });
+                }
+    
+                try {
+                    for (const slot of batchSlots) {
+                        // 使用 setDoc 確保如果 ID 相同會覆蓋，但這裡用 addDoc 每次都新增
+                        await addDoc(schedulesRef, slot); 
+                    }
+                    alertMessage("課表初始化成功！已產生未來七天的可預約時段。", 'success');
+                } catch (error) {
+                    console.error("初始化失敗:", error);
+                    alertMessage("初始化課表失敗: " + error.message, 'error');
+                } finally {
+                    initializeButton.disabled = false;
+                    initializeButton.textContent = '🛠 初始化本週課表';
+                }
+            });
+        }
+
+        initializeButton.onclick = initializeSlots;
+        
+        // 手動新增表單提交事件
+        addSlotForm.onsubmit = (e) => {
+            e.preventDefault();
+            const date = document.getElementById('new-slot-date').value;
+            const time = document.getElementById('new-slot-time').value;
+            if (date && time) {
+                addSlot(date, time);
+            }
+        };
+
+
+        // --- 6. 訊息提示 (取代 alert/confirm) ---
+
+        /**
+         * 顯示一個簡單的訊息框 (取代 alert)。
+         */
+        function alertMessage(message, type) {
+            console.log(`[訊息提示 ${type.toUpperCase()}]: ${message}`);
+
+            const colorMap = {
+                success: 'bg-green-500',
+                error: 'bg-red-500',
+                warning: 'bg-yellow-500'
+            };
+            const alertBox = document.createElement('div');
+            alertBox.className = `fixed bottom-4 right-4 p-4 rounded-lg shadow-xl text-white ${colorMap[type]} transition-opacity duration-300 z-50`;
+            alertBox.textContent = message;
+            document.body.appendChild(alertBox);
+            // 訊息顯示 4 秒後自動移除
+            setTimeout(() => {
+                alertBox.style.opacity = '0';
+                setTimeout(() => alertBox.remove(), 500);
+            }, 4000);
+        }
+
+        /**
+         * 顯示一個自定義確認框 (取代 confirm)。
+         */
+        function showConfirmation(message, onConfirm) {
+            const modalId = 'custom-confirm-modal';
+            let modal = document.getElementById(modalId);
+            if (modal) modal.remove();
+
+            modal = document.createElement('div');
+            modal.id = modalId;
+            modal.className = 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50';
+            modal.innerHTML = `
+                <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-sm transform transition-all duration-300 scale-100">
+                    <p class="text-lg font-semibold text-gray-800 mb-4">${message}</p>
+                    <div class="flex justify-end gap-3">
+                        <button id="cancel-btn" class="px-4 py-2 text-gray-600 bg-gray-200 rounded-lg hover:bg-gray-300 transition">取消</button>
+                        <button id="confirm-btn" class="px-4 py-2 text-white bg-red-600 rounded-lg hover:bg-red-700 transition">確定</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+
+            document.getElementById('cancel-btn').onclick = () => modal.remove();
+            document.getElementById('confirm-btn').onclick = () => {
+                onConfirm();
+                modal.remove();
+            };
+        }
+
+    </script>
+</body>
+</html>
